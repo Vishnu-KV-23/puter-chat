@@ -1,0 +1,1115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Puter Chat</title>
+<meta name="theme-color" content="#080a0e">
+<style>
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #303945 transparent }
+  [hidden], :empty:is(#notice, #settingsError, #route) { display: none !important }
+  :root {
+    color-scheme: dark;
+    --bg: #080a0e; --panel: #0d1118; --input: #090d13; --line: #232c37;
+    --ink: #e2e6ed; --text: #b5c1d2; --muted: #8b9bb0;
+    --gold: #efad56; --ice: #84cfeb; --mono: "Cascadia Mono", Consolas, monospace;
+    background: var(--bg); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+    accent-color: var(--gold)
+  }
+  ::selection { background: #87582888; color: #fff0d7 }
+  body { display: flex; margin: 0; height: 100vh; height: 100dvh; overflow: hidden }
+  button, input, select, textarea { font: inherit; color: inherit; outline: none }
+  button, .row { display: flex; align-items: center; gap: 8px }
+  .between { justify-content: space-between }
+  button, input, textarea, select { background: var(--input); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px }
+  input, textarea, select { width: 100%; min-width: 0; caret-color: var(--gold) }
+  input::placeholder, textarea::placeholder { color: #8191a6; opacity: 1 }
+  input:focus, select:focus, dialog textarea:focus { border-color: #9e723d; box-shadow: 0 0 0 2px #e99b3310 }
+  textarea { resize: none; max-height: min(26dvh, 180px); line-height: 1.55 }
+  button { color: var(--text); cursor: pointer; padding: 6px 10px; font-size: 13px; justify-content: center;
+    background: #0c1016d9; transition: color .14s, background .14s, border-color .14s }
+  button:hover:enabled { color: #f3f5fa; border-color: #3c495c; background: #151c25 }
+  button:disabled { opacity: .54; cursor: default }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px }
+  button.primary { color: #201306; font-weight: 650; border-color: #eca950; background: var(--gold); box-shadow: inset 0 1px #ffdda06b }
+  button.primary:hover:enabled { background: #ffbe6c; border-color: #ffc57a; color: #110c03 }
+  .plain { width: 34px; height: 34px; padding: 0; flex: none }
+  svg { flex: none }
+  .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+  .truncate { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+
+  /* Thread rail */
+  aside { width: clamp(248px, 19vw, 294px); flex: none; padding: 0 13px; display: flex; flex-direction: column;
+    overflow: auto; background: #07090dc9; border-right: 1px solid #171d26 }
+  aside > * { flex-shrink: 0 }
+  .brand { min-height: 62px; font-size: 16px; font-weight: 620; letter-spacing: -.35px; gap: 10px; padding: 0 2px }
+  .brand::before { content: ""; width: 6px; height: 22px; border-radius: 5px; background: linear-gradient(#ffcc81,#e59738);
+    box-shadow: 0 0 12px #ea99386e, 0 0 26px #e6963a40 }
+  #newChat { margin-left: auto; gap: 4px; padding: 5px 10px; border-radius: 7px }
+  #newChat svg { width: 14px; stroke-width: 2.2 }
+  aside h2 { margin: 14px 3px 9px; font: 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 1.1px }
+  #threadSearch { font-size: 13px; padding: 7px 10px; background: #0a0d12 }
+  #history { margin: 9px -3px 15px; overflow-y: auto; flex: 1; min-height: 55px; padding: 0 3px }
+  #history button { width: 100%; justify-content: flex-start; text-align: left; margin: 3px 0; background: transparent;
+    border-color: transparent; padding: 8px 10px }
+  #history button:hover:enabled { background: #10151d }
+  #history button[aria-current=true], #results button[aria-pressed=true] {
+    background: linear-gradient(98deg, #e8a34a21, #ffffff06); color: #f6e9d9; box-shadow: inset 2px 0 var(--gold) }
+  #history p { color: var(--muted); margin: 9px 10px; font-size: 13px }
+  #settings, #usage { width: 100%; padding: 10px; margin-top: 7px; font-size: 13px; text-align: left; justify-content: flex-start }
+  #usage { display: block; border-color: #473623; background: linear-gradient(120deg,#c7832911,#0c1016) }
+  #usage .row { justify-content: space-between }
+  #usage progress { display: block; width: 100%; height: 5px; margin-top: 9px; border: none; border-radius: 3px }
+  #usage progress::-webkit-progress-bar { background: #2a2d33; border-radius: 3px }
+  #usage progress::-webkit-progress-value { background: var(--gold); border-radius: 3px }
+  #remaining, #providerName { font: 12px var(--mono); color: var(--gold) }
+  #providerName { margin-left: auto; color: var(--ice) }
+  #saved { padding: 13px 4px 16px; font-size: 12px; color: var(--muted) }
+
+  /* Dark glass and scattered light behind the conversation */
+  main { position: relative; isolation: isolate; flex: 1; min-width: 0; display: flex; flex-direction: column;
+    background: radial-gradient(ellipse 42% 57% at 76% 18%, #c6751910, transparent 77%),
+      radial-gradient(ellipse 39% 49% at 7% 80%, #4196c30f, transparent 78%),
+      radial-gradient(ellipse 25% 36% at 88% 90%, #ce77090a, transparent), var(--bg) }
+  #sky { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none }
+  #sky i { position: absolute; width: 1px; transform: rotate(6deg); background: linear-gradient(transparent, currentColor 85%, transparent) }
+  header { padding: 0 16px; min-height: 62px; gap: 7px }
+  header button { height: 34px }
+  #switch { min-width: 0; max-width: 320px; color: var(--ink); padding: 5px 9px 5px 11px }
+  #switch .row { max-width: 100%; min-width: 0 }
+  #switch .icon { width: 13px; color: var(--muted) }
+  #route { color: var(--ice); font-size: 12px; white-space: nowrap }
+  .badge { padding: 2px 5px; font: 10px/1.15 var(--mono); text-transform: uppercase; color: #f4bc72;
+    background: #dd933017; border: 1px solid #c58a383b; border-radius: 4px; white-space: nowrap }
+  .badge.metered { background: #578db11a; border-color: #385064; color: #a0cce9 }
+  #instructions { border-color: #2a4959; background: #0e1b24; color: #a8def2 }
+  #instructions.active::before, .signal { content: ""; width: 6px; height: 6px; border-radius: 100%; background: var(--ice);
+    box-shadow: 0 0 9px #72d6fe5e; flex: none }
+  #instructions:hover { background: #112834 }
+  #title { margin-left: auto; text-align: right; padding-left: 8px; color: var(--muted); font-size: 12px; max-width: 30% }
+  #title:empty { flex: 1 }
+  #sign { gap: 4px; flex: none; color: var(--gold); border-color: #604626; background: #19150f }
+  #sign:hover { background: #302313 }
+  #feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain }
+  .center { width: min(790px, 100% - 56px); margin: 0 auto }
+  #welcome { min-height: 100%; display: grid; align-content: center; justify-items: center; padding: 24px 0; text-align: center }
+  #orbit { width: 136px; height: 96px; max-height: 16dvh; filter: drop-shadow(0 0 17px #f9a63f24) }
+  h1 { font-size: clamp(25px, 2.4vw, 32px); line-height: 1.27; font-weight: 520; letter-spacing: -.95px; margin: 14px 0 24px }
+  .suggestions { justify-content: center; flex-wrap: wrap; gap: 9px }
+  .suggestions button { padding: 8px 12px; font-size: 13px }
+  .suggestions svg { color: #e9ac64 }
+  .suggestions button:nth-child(2) svg { color: #89c9e0 }
+  #messages { padding: 16px 0 6px }
+  article { margin: 8px 0 30px; overflow-wrap: anywhere; line-height: 1.65; font-size: 15px }
+  .user { width: fit-content; max-width: 88%; margin-left: auto; background: #10161e;
+    border: 1px solid #2b3846; border-right: 2px solid var(--gold);
+    border-radius: 13px 13px 3px 13px; padding: 11px 16px; white-space: pre-wrap }
+  .author { font: 12px var(--mono); color: var(--text); margin: 0 3px 9px }
+  .author svg { width: 17px; height: 17px; color: var(--gold) }
+  .author small { color: var(--muted); border: 1px solid var(--line); padding: 2px 5px; font-size: 11px; border-radius: 4px }
+  .answer { white-space: pre-wrap; padding: 15px 17px; background: #0d1117ec; border: 1px solid #1d2530; border-radius: 10px }
+  .answer h2, .answer h3, .answer h4 { line-height: 1.35; margin: 1em 0 .5em }
+  .answer > :first-child { margin-top: 0 }
+  .answer > :last-child { margin-bottom: 0 }
+  .answer ul, .answer ol { margin: .35em 0; padding-left: 1.6em }
+  code { font: .92em/1.6 var(--mono); padding: .15em .32em; border-radius: 4px; background: #19232d; color: #b4e2f8 }
+  pre { max-width: 100%; overflow: auto; background: #07090d; border: 1px solid var(--line); padding: 13px; border-radius: 8px }
+  pre code { background: transparent; color: #dce4ef; padding: 0 }
+  .note { margin: 6px 0; color: var(--muted); font-size: 12px }
+
+  /* Composer */
+  footer { padding: 6px 0 max(16px, env(safe-area-inset-bottom)) }
+  #notice, #costWarning { margin: 0 0 8px; padding: 9px 12px; border: 1px solid #584022;
+    color: #f9c68b; background: #211a13; border-radius: 9px; font-size: 13px }
+  #notice button { display: inline; margin-left: 5px; color: var(--ice); text-decoration: underline;
+    border: none; background: none; padding: 0 }
+  form { background: #0b0f15f5; border: 1px solid #283341; border-radius: 14px; padding: 11px 14px 10px;
+    box-shadow: inset 0 1px #ffffff04, 0 8px 32px #0003 }
+  form:focus-within { border-color: #635035; box-shadow: 0 0 0 2px #ffa73708 }
+  #input { padding: 0; display: block; border: 0; border-radius: 0; background: transparent;
+    min-height: 45px; font-size: 15px; line-height: 1.5 }
+  .actions { border-top: 1px solid #1b222d; padding-top: 9px; gap: 12px }
+  #source { display: flex; align-items: center; gap: 8px; color: #a7b6c7; font: 12px var(--mono) }
+  #hint { font-size: 12px; color: var(--muted) }
+  #count { margin-left: auto; color: var(--muted); font: 11px var(--mono) }
+  #send, #stop { min-width: 68px; padding: 5px 12px; border-radius: 7px }
+  #send:disabled { opacity: .75 }
+  #send .icon { width: 14px; height: 14px; stroke-width: 2 }
+  #stop, .keyRow button, #settingsError { color: #f9988d }
+
+  /* Settings and compact model chooser */
+  dialog { width: min(452px, 100vw - 24px); max-width: none; max-height: 91dvh; color: var(--ink);
+    background: var(--panel); border: 1px solid #2a3442; padding: 18px; border-radius: 14px; box-shadow: 0 22px 65px #0009 }
+  dialog::backdrop { background: #010205a8 }
+  dialog .plain { width: 27px; height: 27px; background: transparent; border-color: transparent }
+  dialog h2 { margin: 0; font-size: 17px; font-weight: 600 }
+  dialog p, #summary { color: #9daec3; font-size: 13px; margin: 10px 0 }
+  dialog textarea { margin: 4px 0 12px }
+  #connections label { font-size: 13px; font-weight: 500 }
+  #connections > label { display: block; margin-top: 12px }
+  #connections a { margin-left: auto; color: var(--ice); font-size: 12px }
+  #connections .keyRow { margin: 14px 0 }
+  #connections select, .keyField { margin-top: 5px }
+  .keyRow button { padding: 2px 5px; font-size: 12px }
+  #connections .privacy { background: #151b24; border-radius: 8px; padding: 9px 12px; margin-bottom: 15px }
+  #picker { margin: 0; position: fixed; inset: 55px auto auto var(--anchor, 12px); width: min(355px, 100vw - 24px);
+    max-height: calc(100dvh - 68px); padding: 9px; border-radius: 11px; background: #0b0f16 }
+  #picker[open] { display: flex; flex-direction: column }
+  #picker::backdrop { background: #0001 }
+  #pickerTitle { font-size: 13px; font-weight: 500 }
+  #picker .between { padding: 0 3px; gap: 6px }
+  #summary { margin: 0 0 0 auto; font: 11px var(--mono) }
+  #search { margin: 5px 0 7px; font-size: 13px; padding: 6px 9px }
+  #filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px }
+  #filters button { font-size: 12px; padding: 3px; border-radius: 5px }
+  #filters [aria-pressed=true] { border-color: #754e25; background: #211a12; color: #ffc97e }
+  #pricing { font-size: 12px; margin: 0 2px 6px }
+  #results { overflow-y: auto; max-height: 46dvh; overscroll-behavior: contain; border-top: 1px solid #1b222b; padding-top: 5px }
+  #results button { display: block; width: 100%; text-align: left; border-color: transparent; border-radius: 6px; padding: 6px 8px; background: none }
+  #results button:hover, #results button:focus-visible { background: #1a2029; color: var(--ink); outline-offset: -2px }
+  #results small { display: block; color: var(--muted); font-size: 11px; margin-top: 1px }
+  #close, #shade, .collapsed aside { display: none }
+  @media (max-width: 800px) {
+    aside { display: none; position: fixed; inset: 0 auto 0 0; background: #080b10; z-index: 2; width: min(300px, 89vw) }
+    .drawer aside, #close { display: flex }
+    .drawer #shade { display: block; position: fixed; inset: 0; z-index: 1; background: #0009; border: none; border-radius: 0 }
+    header { padding: 0 10px; min-height: 56px }
+    header.row { gap: 5px }
+    #title { display: none }
+    #switch { max-width: 55%; margin-right: auto }
+    #route, #hint { display: none }
+    #picker { inset: 50px auto auto 10px; width: min(370px, 100vw - 20px) }
+    .center { width: calc(100% - 26px) }
+    #welcome { padding: 20px 0 }
+    footer { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+    #input, dialog textarea, #search, #connections input, #connections select { font-size: 16px }
+    .suggestions { gap: 7px }
+    .actions button { min-height: 34px }
+  }
+  @media (max-width: 570px) {
+    #instructions { padding: 5px 7px; font-size: 12px }
+    #instructions svg, header:has(#sign:not([hidden])) .badge { display: none }
+    #sign { padding: 5px 8px; font-size: 12px }
+    #sign span { display: none }
+    #switch { padding: 5px 7px; max-width: none }
+    #switch .row { gap: 4px }
+    #switch .row .icon { width: 11px }
+    .suggestions { flex-direction: column; align-items: stretch }
+    .suggestions button { justify-content: flex-start; padding: 9px 18px }
+    #orbit { width: 108px; height: 75px }
+    h1 { margin: 10px 0 18px }
+    #messages { padding-top: 6px }
+    .answer { padding: 12px }
+    #count { font-size: 10px; white-space: nowrap }
+    form { padding: 10px 11px }
+  }
+  @media (max-height: 490px) {
+    #picker { overflow: auto }
+    #picker[open] { display: block }
+    #orbit { display: none }
+    #welcome { padding-top: 0 }
+  }
+</style>
+</head>
+<body>
+  <svg style="display:none" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 0C13.5 9 15 10.5 24 12 15 13.5 13.5 15 12 24 10.5 15 9 13.5 0 12 9 10.5 10.5 9 12 0Z"/>
+    </symbol>
+  </svg>
+  <button id="shade" aria-label="Close chat history" tabindex="-1"></button>
+  <aside id="sidebar">
+    <div class="row brand">
+      Workspace
+      <button id="newChat" class="primary" title="New chat" aria-label="New chat"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New</button>
+      <button id="close" class="plain" aria-label="Close history"><svg class="icon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <h2 class="row between">Threads <span id="threadCount">0</span></h2>
+    <input id="threadSearch" type="search" autocomplete="off" placeholder="Filter threads…" aria-label="Filter threads">
+    <nav id="history" aria-label="Recent chats"></nav>
+    <button id="settings" aria-haspopup="dialog">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M10 2h4l.7 2.6 2 .9 2.5-1.2 2.1 3.6-2 1.9v4.4l2 1.9-2.1 3.6-2.5-1.2-2 .9L14 22h-4l-.7-2.6-2-.9-2.5 1.2-2.1-3.6 2-1.9V9.8l-2-1.9 2.1-3.6 2.5 1.2 2-.9Z"/></svg>
+      Settings <span id="providerName" class="truncate">Puter</span>
+    </button>
+    <button id="usage" hidden title="Refresh remaining monthly allowance">
+      <span class="row">Monthly allowance <span id="remaining" aria-live="polite">Checking…</span></span>
+      <progress id="meter" max="100" hidden aria-label="Remaining monthly allowance"></progress>
+    </button>
+    <div id="saved" class="row">
+      <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+      <span id="saveLabel">Chats saved in this browser</span>
+    </div>
+  </aside>
+  <main>
+    <div id="sky" aria-hidden="true"></div>
+    <header class="row">
+      <button id="menu" class="plain" aria-label="Toggle chat history" aria-controls="sidebar" title="Toggle chat history">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      </button>
+      <button id="switch" disabled aria-haspopup="dialog" title="Choose a model">
+        <span id="route"></span>
+        <span class="row"><span id="model" class="truncate">Loading models…</span><span id="free" class="badge" hidden>Free</span>
+          <svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </span>
+      </button>
+    <button id="instructions" title="Chat instructions" aria-haspopup="dialog">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+      Persona
+    </button>
+      <button id="quickSettings" class="plain" title="Provider settings" aria-label="Provider settings" aria-haspopup="dialog">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M10 2h4l.7 2.6 2 .9 2.5-1.2 2.1 3.6-2 1.9v4.4l2 1.9-2.1 3.6-2.5-1.2-2 .9L14 22h-4l-.7-2.6-2-.9-2.5 1.2-2.1-3.6 2-1.9V9.8l-2-1.9 2.1-3.6 2.5 1.2 2-.9Z"/></svg>
+      </button>
+      <span id="title" class="truncate"></span>
+      <button id="sign" aria-label="Sign in with Puter" disabled>Sign in<span>with Puter</span></button>
+    </header>
+    <div id="feed">
+      <section class="center" id="welcome">
+        <svg id="orbit" aria-hidden="true" viewBox="0 0 144 100" fill="none">
+          <defs>
+            <radialGradient id="halo"><stop stop-color="#ffae44" stop-opacity=".22"/><stop offset="1" stop-color="#e8922c" stop-opacity="0"/></radialGradient>
+            <linearGradient id="rim" x2="1" y2="1"><stop stop-color="#8d6032"/><stop offset=".55" stop-color="#ffbe68"/><stop offset="1" stop-color="#b9762f"/></linearGradient>
+          </defs>
+          <circle cx="72" cy="50" r="48" fill="url(#halo)"/>
+          <g transform="translate(72 50) rotate(-22)">
+            <ellipse rx="65" ry="21" stroke="#885729" stroke-opacity=".64" stroke-dasharray="1 4"/>
+            <ellipse rx="55" ry="16" stroke="url(#rim)"/>
+            <ellipse rx="37" ry="36" stroke="#bd864b" stroke-opacity=".6"/>
+            <path d="M-31 17A36 36 0 0 0 36 1" stroke="#f9b252" stroke-width="1.5"/>
+            <circle cx="47" cy="-8" r="3" fill="#ffbf66"/>
+            <circle cx="-36" cy="-6" r="2" fill="#f8c68e"/>
+          </g>
+          <use href="#logo" x="57" y="35" width="30" height="30" color="#ffd18b"/>
+          <use href="#logo" x="20" y="21" width="8" height="8" color="#a4d9ed"/>
+          <use href="#logo" x="116" y="68" width="6" height="6" color="#ecac55"/>
+        </svg>
+        <h1>What’s on your mind?</h1>
+        <div class="row suggestions">
+          <button data-prompt="Explain how the internet works using a simple analogy.">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5L2 9m4 3v5q6 5 12 0v-5m4-3v7"/></svg>Explain a concept
+          </button>
+          <button data-prompt="Write a short Python function that checks whether a word is a palindrome. Explain each line.">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Write code
+          </button>
+          <button data-prompt="Suggest three fun projects I can build in a weekend to practice JavaScript.">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8H9Zm1 4h4"/></svg>Brainstorm ideas
+          </button>
+        </div>
+      </section>
+      <section id="messages" class="center" aria-label="Conversation" hidden></section>
+    </div>
+    <footer class="center">
+      <p id="notice" role="status"></p>
+      <p id="costWarning" class="metered" hidden>This model can spend your Puter allowance.</p>
+      <form id="composer">
+        <textarea id="input" rows="1" placeholder="Enter prompt…" aria-label="Message"></textarea>
+        <div class="row actions">
+          <span id="source" class="truncate"><span class="signal"></span><span id="sourceLabel" class="truncate">Puter</span></span>
+          <span id="hint">Enter to send · Shift + Enter for a new line</span>
+          <span id="count">0 chars</span>
+          <button id="send" class="primary" disabled title="Send message" aria-label="Send message">Send
+            <svg class="icon" viewBox="0 0 20 20"><path d="M16 4v7a2 2 0 0 1-2 2H4m4-4-4 4 4 4"/></svg>
+          </button>
+          <button id="stop" type="button" hidden><svg width="10" height="10"><rect width="10" height="10" rx="2" fill="currentColor"/></svg>Stop</button>
+        </div>
+      </form>
+    </footer>
+  </main>
+  <dialog id="picker" aria-labelledby="pickerTitle">
+    <div class="row between">
+      <h2 id="pickerTitle">Choose a model</h2>
+      <span id="summary" role="status"></span>
+      <button class="plain" id="dismiss" aria-label="Close model picker">✕</button>
+    </div>
+    <input id="search" type="search" placeholder="Search models or providers" aria-label="Search models or providers" autofocus>
+    <div id="freeFilter">
+      <div id="filters" class="row" aria-label="Model filters">
+        <button data-filter="all">All</button><button data-filter="free" title="Free only">Free</button><button data-filter="Claude">Claude</button>
+        <button data-filter="GPT">GPT</button><button data-filter="Gemini">Gemini</button><button data-filter="DeepSeek">DeepSeek</button>
+      </div>
+    </div>
+    <p id="pricing" hidden>Metered models can spend your allowance. Prices are in USD per million input and output tokens.</p>
+    <div id="results"></div>
+  </dialog>
+  <dialog id="preferences" aria-labelledby="preferencesTitle">
+    <div class="row between">
+      <h2 id="preferencesTitle">Persona</h2>
+      <button class="plain" id="cancel" aria-label="Cancel changes">✕</button>
+    </div>
+    <p>Optional. Saved in this browser and sent with each new message across all chats. Leave blank to turn off.</p>
+    <textarea id="tone" aria-label="Chat instructions" placeholder="Use simple language and give one example." rows="5" autofocus></textarea>
+    <div class="row between">
+      <button id="clearTone">Clear</button>
+      <button id="applyTone" class="primary">Save instructions</button>
+    </div>
+  </dialog>
+  <dialog id="connections" aria-labelledby="settingsTitle">
+    <div class="row between">
+      <h2 id="settingsTitle">Provider settings</h2>
+      <button id="closeSettings" class="plain" aria-label="Close settings">✕</button>
+    </div>
+    <label for="provider">Active provider</label>
+    <select id="provider">
+      <option value="puter">Puter (default)</option>
+      <option value="openrouter">OpenRouter</option>
+      <option value="google">Google AI Studio</option>
+      <option value="cerebras">Cerebras</option>
+    </select>
+    <p>Only the active provider receives your next message, chat history and instructions. To start without history, use New chat.</p>
+    <div id="keyFields"></div>
+    <p class="privacy">Keys are stored unencrypted in this browser. Scripts on this site can read them. Use a trusted device and set spending limits where available.</p>
+    <p id="settingsError" role="alert"></p>
+    <div class="row between">
+      <button id="cancelSettings">Cancel</button>
+      <button id="saveSettings" class="primary">Save settings</button>
+    </div>
+  </dialog>
+  <script src="https://js.puter.com/v2/"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const input = $('input'), feed = $('feed'), messages = $('messages');
+    const storageKey = 'puter-chat.history.v1';
+    const mobile = matchMedia('(max-width: 800px)');
+    const drafts = new Map();
+    let chats = [], active = null, storageReady = true;
+    let signedIn = false, loading = false, model = '', models = [];
+    let request = null;
+
+    function element(tag, text = '', className = '') {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    }
+
+    // Only create known elements. Model text is never interpreted as HTML.
+    function inline(parent, text) {
+      for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2)
+          parent.append(element('code', part.slice(1, -1)));
+        else if (part.startsWith('**') && part.endsWith('**') && part.length > 4)
+          parent.append(element('strong', part.slice(2, -2)));
+        else parent.append(part);
+      }
+    }
+
+    function markdown(node, text) {
+      node.replaceChildren();
+      let code = null, list = null;
+      for (const line of text.split(/\r?\n/)) {
+        if (/^\s*```/.test(line)) {
+          list = null;
+          if (code) { code = null; continue; }
+          const pre = element('pre');
+          code = element('code');
+          pre.append(code);
+          node.append(pre);
+        } else if (code) {
+          code.append(line + '\n');
+        } else {
+          const item = line.match(/^\s*([-*+]|\d+\.)\s+(.+)/);
+          const heading = line.match(/^(#{1,6})\s+(.+)/);
+          if (item) {
+            const tag = item[1].endsWith('.') ? 'ol' : 'ul';
+            if (list?.localName !== tag) {
+              list = element(tag);
+              node.append(list);
+            }
+            const li = element('li');
+            inline(li, item[2]);
+            list.append(li);
+          } else {
+            list = null;
+            const block = element(heading ? 'h' + Math.min(4, heading[1].length + 1) : 'div');
+            inline(block, heading ? heading[2] : line || '\u00a0');
+            node.append(block);
+          }
+        }
+      }
+    }
+
+    // A chat stores pairs of messages. Keep incomplete replies out of future prompts.
+    function restore() {
+      try {
+        const data = JSON.parse(localStorage.getItem(storageKey) || '{"chats":[]}');
+        chats = data.chats.filter(c => c?.id && typeof c.title === 'string' &&
+          Array.isArray(c.turns) && c.turns.every(t => typeof t?.question === 'string' && typeof t.answer === 'string'));
+        active = chats.find(c => c.id === data.activeId) || null;
+      } catch {
+        storageReady = false;
+        $('saveLabel').textContent = 'History unavailable in this browser';
+      }
+    }
+
+    function save() {
+      if (!storageReady) return;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ chats, activeId: active?.id }));
+        $('saveLabel').textContent = 'Chats saved in this browser';
+      } catch {
+        $('saveLabel').textContent = 'History could not be saved';
+        $('notice').textContent = 'Browser storage is full or unavailable. New messages may be lost on refresh.';
+      }
+    }
+
+    // Subtle, stationary light streaks keep the background quiet while reading.
+    for (let i = 0; i < 70; i++) {
+      const streak = element('i');
+      const gold = Math.random() > .65;
+      streak.style.left = Math.random() * 100 + '%';
+      streak.style.top = Math.random() * 100 + '%';
+      streak.style.height = 4 + Math.random() * 28 + 'px';
+      streak.style.opacity = .05 + Math.random() ** 2 * .36;
+      streak.style.color = gold ? '#f5ae53' : '#8cbfdf';
+      $('sky').append(streak);
+    }
+
+    $('threadSearch').oninput = sidebar;
+    function sidebar() {
+      $('title').textContent = active?.title || 'New chat';
+      $('history').replaceChildren();
+      const term = $('threadSearch').value.trim().toLowerCase();
+      const shown = chats.filter(chat => chat.title.toLowerCase().includes(term));
+      $('threadCount').textContent = term ? shown.length + ' / ' + chats.length : chats.length;
+      if (!shown.length) $('history').append(element('p', term ? 'No matching threads' : 'No threads yet'));
+      for (const chat of shown) {
+        const button = element('button');
+        button.append(element('span', chat.title, 'truncate'));
+        button.title = chat.title;
+        button.setAttribute('aria-current', String(chat === active));
+        button.onclick = () => openChat(chat);
+        $('history').append(button);
+      }
+    }
+
+    function showTurn(turn) {
+      const question = element('article', turn.question, 'user');
+      const response = element('article');
+      const author = element('div', '', 'row author');
+      author.innerHTML = '<svg aria-hidden="true"><use href="#logo"/></svg>';
+      author.append(element('span', turn.modelName || 'Assistant', 'truncate'));
+      if (turn.provider) author.append(element('small', turn.provider));
+      const body = element('div', '', 'answer');
+      if (turn.answer) markdown(body, turn.answer);
+      else body.textContent = 'Thinking…';
+      response.append(author, body);
+      if (turn.note) response.append(element('div', turn.note, 'note'));
+      messages.append(question, response);
+      return body;
+    }
+
+    function render() {
+      sidebar();
+      messages.replaceChildren();
+      messages.hidden = !active;
+      $('welcome').hidden = !!active;
+      active?.turns.forEach(showTurn);
+      feed.scrollTop = active ? feed.scrollHeight : 0;
+      controls();
+    }
+
+    function openChat(chat) {
+      if (request) return;
+      drafts.set(active?.id, input.value);
+      active = chat;
+      input.value = drafts.get(active?.id) || '';
+      drawer(false);
+      if (model && (signedIn || direct())) $('notice').textContent = '';
+      render();
+      resize();
+      save();
+      if (!mobile.matches) input.focus();
+    }
+
+    function drawer(open) {
+      document.body.classList.toggle('drawer', open);
+      document.querySelector('main').inert = open;
+      $('menu').setAttribute('aria-expanded', String(mobile.matches ? open : !document.body.classList.contains('collapsed')));
+      if (open) $('close').focus();
+    }
+    $('menu').onclick = () => {
+      if (mobile.matches) return drawer(true);
+      document.body.classList.toggle('collapsed');
+      drawer(false);
+    };
+    $('shade').onclick = $('close').onclick = () => { drawer(false); $('menu').focus(); };
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && document.body.classList.contains('drawer')) $('close').click();
+    });
+    mobile.onchange = () => { document.body.classList.remove('collapsed'); drawer(false); };
+    $('newChat').onclick = () => { $('threadSearch').value = ''; openChat(null); };
+
+    // Endpoints are fixed so a model name or saved preference cannot redirect a key.
+    const providers = {
+      puter: { name: 'Puter' },
+      openrouter: { name: 'OpenRouter', api: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/settings/keys' },
+      google: { name: 'Google AI Studio', api: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey' },
+      cerebras: { name: 'Cerebras', api: 'https://api.cerebras.ai/v1', keys: 'https://cloud.cerebras.ai/platform/api-keys' }
+    };
+    const directIds = ['openrouter', 'google', 'cerebras'];
+    function connections() {
+      try { return JSON.parse(readSetting('connections') || '{}') || {}; }
+      catch { return {}; }
+    }
+    function currentProvider() {
+      const saved = connections();
+      return directIds.includes(saved.active) && saved[saved.active] ? saved.active : 'puter';
+    }
+    let provider = currentProvider();
+    const direct = () => provider !== 'puter';
+    const freeFilterAvailable = () => !direct() || provider === 'openrouter';
+    const providerName = () => providers[provider].name;
+
+    // Saved keys are never put back in the DOM. Blank fields preserve existing keys.
+    $('settings').onclick = () => {
+      const saved = connections();
+      $('provider').value = provider;
+      $('settingsError').textContent = '';
+      $('keyFields').replaceChildren();
+      for (const id of directIds) {
+        const { name, keys } = providers[id];
+        const row = element('div', '', 'keyRow');
+        const heading = element('div', '', 'row');
+        const label = element('label', name);
+        const field = element('input', '', 'keyField');
+        field.id = 'key-' + id;
+        label.htmlFor = field.id;
+        field.type = 'password';
+        field.autocomplete = 'off';
+        field.spellcheck = false;
+        field.placeholder = saved[id] ? 'Saved · enter a replacement' : 'Paste API key';
+        const link = element('a', 'Get key ↗');
+        link.href = keys;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        const remove = element('button', 'Remove');
+        remove.hidden = !saved[id];
+        remove.onclick = () => {
+          field.disabled = !field.disabled;
+          field.value = '';
+          field.placeholder = field.disabled ? 'Removed when you save' : 'Saved · enter a replacement';
+          remove.textContent = field.disabled ? 'Undo' : 'Remove';
+          if (field.disabled && $('provider').value === id) $('provider').value = 'puter';
+        };
+        heading.append(label, link, remove);
+        row.append(heading, field);
+        $('keyFields').append(row);
+      }
+      $('connections').showModal();
+    };
+    $('quickSettings').onclick = () => $('settings').click();
+    $('connections').onclose = () => $('keyFields').replaceChildren();
+    $('closeSettings').onclick = $('cancelSettings').onclick = () => $('connections').close();
+    $('saveSettings').onclick = async () => {
+      const active = $('provider').value;
+      const saved = connections();
+      const next = { active };
+      for (const id of directIds) {
+        const field = $('key-' + id);
+        if (field.disabled) continue;
+        const value = field.value.trim() || saved[id];
+        if (value && /[^\x21-\x7e]/.test(value)) {
+          $('settingsError').textContent = 'Check the ' + providers[id].name + ' key for spaces or extra text.';
+          field.focus();
+          return;
+        }
+        if (value) next[id] = value;
+      }
+      if (active !== 'puter' && !next[active]) {
+        $('settingsError').textContent = 'Add a key for ' + providers[active].name + ' or select Puter.';
+        return;
+      }
+      try { localStorage.setItem('puter-chat.connections', JSON.stringify(next)); }
+      catch {
+        $('settingsError').textContent = 'Unable to save keys. Check your browser storage settings.';
+        return;
+      }
+      $('connections').close();
+      drawer(false);
+      if (provider === active && saved[active] === next[active] && models.length) return;
+      provider = active;
+      model = '';
+      models = [];
+      usageCheck++;
+      await loadModels();
+      if (!direct() && signedIn) refreshUsage();
+      if (direct() && models.length && !model) showPicker(false);
+    };
+
+    async function providerRequest(id, path, options) {
+      const key = connections()[id];
+      if (!key) throw { status: 401 };
+      const response = await fetch(providers[id].api + path, {
+        ...options, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+        headers: { Authorization: 'Bearer ' + key, ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        const invalid = data?.error?.details?.some?.(d => d.reason === 'API_KEY_INVALID');
+        throw { status: invalid ? 401 : response.status };
+      }
+      return response;
+    }
+
+    async function directModels(id) {
+      const response = await providerRequest(id, '/models', { signal: AbortSignal.timeout(15000) });
+      const { data } = await response.json();
+      const items = [];
+      for (const m of data || []) {
+        if (typeof m?.id !== 'string') continue;
+        let name = m.id;
+        if (id === 'openrouter') {
+          name = name.replace(/^openrouter:/, '');
+          if (m.architecture?.output_modalities && !m.architecture.output_modalities.includes('text')) continue;
+          if (m.architecture?.input_modalities && !m.architecture.input_modalities.includes('text')) continue;
+        }
+        if (id === 'google') {
+          name = name.replace(/^models\//, '');
+          if (!/^(gemini-|gemma-)/i.test(name) || /embedding|imagen|image-|tts|native-audio|live-|robotics|deep-research|computer-use/i.test(name)) continue;
+        }
+        if (/embed|rerank|moderation|whisper/i.test(name)) continue;
+        items.push({ id: name, name: m.name || m.display_name, provider: providers[id].name,
+          context: m.context_length || m.max_context_length || m.input_token_limit, pricing: m.pricing });
+      }
+      return catalog(items);
+    }
+
+    // A network chunk can end in the middle of an event or a UTF-8 character.
+    async function* directChat(id, selectedModel, messages, signal) {
+      const response = await providerRequest(id, '/chat/completions', {
+        method: 'POST', signal, body: JSON.stringify({ model: selectedModel, messages, stream: true })
+      });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '', ended = false;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value, { stream: !done });
+          if (done) buffer += '\n\n';
+          const events = buffer.split(/\r?\n\r?\n/);
+          buffer = events.pop();
+          for (const event of events) {
+            const data = event.split(/\r?\n/).filter(line => line.startsWith('data:'))
+              .map(line => line.slice(5).trimStart()).join('\n').trim();
+            if (!data) continue;
+            if (data === '[DONE]') return;
+            const chunk = JSON.parse(data);
+            const choice = chunk.choices?.[0];
+            if (chunk.error || choice?.error || choice?.finish_reason === 'error')
+              throw { status: chunk.error?.code || choice?.error?.code || 502 };
+            if (choice?.finish_reason) ended = true;
+            const text = choice?.delta?.content;
+            if (typeof text === 'string' && text) yield { text };
+          }
+          if (done) break;
+        }
+        if (!ended) throw { status: 'interrupted' };
+      } finally { await reader.cancel().catch(() => {}); }
+    }
+
+    function controls() {
+      const busy = !!request;
+      $('settings').disabled = $('quickSettings').disabled = busy || loading;
+      $('sourceLabel').textContent = providerName();
+      $('count').textContent = input.value.length + (input.value.length === 1 ? ' char' : ' chars');
+      $('providerName').textContent = providerName();
+      $('route').textContent = direct() ? providerName() : '';
+      $('switch').classList.toggle('direct', direct());
+      $('sign').hidden = signedIn || direct();
+      $('sign').disabled = loading || busy || !window.puter?.auth || !window.puter?.ai;
+      $('usage').hidden = !signedIn || direct();
+      $('switch').disabled = loading || busy;
+      $('model').textContent = loading ? 'Loading models…' : model ? model.split('/').pop().replace(/:free$/, '') :
+        models.length ? 'Choose a model' : 'Load models';
+      $('free').hidden = !model;
+      const metered = !!model && !isFree(model);
+      $('free').textContent = metered ? (freeFilterAvailable() ? 'Metered' : 'API') : 'Free';
+      $('free').classList.toggle('metered', metered);
+      $('costWarning').hidden = !metered;
+      $('costWarning').textContent = direct() ? providerName() + ' uses your own API quota. Charges may apply.' :
+        'This model can spend your Puter allowance.';
+      $('switch').title = model ? 'Choose a model · ' + model : 'Choose a model';
+      $('send').disabled = busy || loading || (!direct() && !signedIn) || !model || !input.value.trim();
+      $('send').hidden = busy;
+      $('stop').hidden = !busy;
+      input.readOnly = busy;
+      $('newChat').disabled = busy;
+      $('history').inert = busy;
+    }
+
+    function resize() {
+      input.style.height = 'auto';
+      input.style.height = input.scrollHeight + 'px';
+      controls();
+    }
+    input.oninput = resize;
+    input.onkeydown = event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        if (!$('send').disabled) $('composer').requestSubmit();
+      }
+    };
+    for (const button of document.querySelectorAll('[data-prompt]')) {
+      button.onclick = () => { input.value = button.dataset.prompt; resize(); input.focus(); };
+    }
+
+    function explain(error) {
+      const detail = error?.error ?? error;
+      const reason = [error?.status, error?.code, error?.message, detail?.status, detail?.code,
+                      detail?.message, detail?.msg, detail].join(' ');
+      if (direct()) {
+        const name = providerName();
+        if (/401|403|API_KEY_INVALID/.test(reason)) return name + ' rejected access. Check your key and permissions in Settings.';
+        if (/402|insufficient/.test(reason)) return name + ' has a billing or credit limit (402). Check your account or switch providers.';
+        if (/429|rate.limit|RESOURCE_EXHAUSTED/.test(reason)) return name + ' hit a rate or quota limit (429). Wait or switch models.';
+        if (/400|404|422/.test(reason)) return name + ' could not use this request. Check the key or try a different chat model.';
+        if (/interrupted/.test(reason)) return name + ' stopped sending data before the reply finished.';
+        return 'Could not complete the ' + name + ' request. Check your connection or switch providers in Settings.';
+      }
+      if (/402|insufficient|allowance|subscription_required|payment_required/i.test(reason))
+        return 'Puter reported a credit or plan limit (402). Check your allowance before trying again.';
+      if (/429|rate.limit|too.many.requests/i.test(reason))
+        return 'Rate limit reached (429). Wait a minute or switch models.';
+      if (/popup_blocked|auth_window_closed/i.test(reason))
+        return 'Sign-in did not finish. Allow popups for this page and try again.';
+      if (/401|403|unauthori|invalid.token|expired|auth_required|not.signed.in|auth.failed/i.test(reason) || !puter.auth.isSignedIn()) {
+        signedIn = false;
+        return 'Your session ended. Sign in with Puter again to continue.';
+      }
+      return 'The request failed. Check your connection or try another free model.';
+    }
+
+    // Keep the full catalog for searching. Only an explicit choice can select a metered model.
+    const isFree = id => freeFilterAvailable() && id.endsWith(':free');
+    function catalog(items) {
+      const unique = new Map();
+      for (const item of items) {
+        const entry = typeof item === 'string' ? { id: item } : item;
+        if (!entry?.id || typeof entry.id !== 'string') continue;
+        const { input, output } = entry.modalities || {};
+        if ((input && !input.includes('text')) || (output && !output.includes('text'))) continue;
+        if (!unique.has(entry.id)) unique.set(entry.id, entry);
+      }
+      return [...unique.values()].sort((a, b) => Number(isFree(b.id)) - Number(isFree(a.id)));
+    }
+
+    // Normalize each provider's token price to USD per million tokens.
+    function details(entry) {
+      const parts = [];
+      if (entry.context > 0) parts.push(Number(entry.context).toLocaleString('en-US') + ' context tokens');
+      const costs = entry.costs;
+      if (isFree(entry.id)) {
+        parts.push('0 credits');
+      } else if (direct()) {
+        if (provider === 'openrouter') {
+          for (const [field, label] of [['prompt', 'in'], ['completion', 'out']]) {
+            const rate = entry.pricing?.[field];
+            if (rate != null && rate !== '' && Number.isFinite(Number(rate)) && Number(rate) >= 0)
+              parts.push('$' + (Number(rate) * 1000000).toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + label);
+          }
+        } else parts.push('Account quota applies');
+      } else if (costs?.tokens > 0 && entry.costs_currency === 'usd-cents') {
+        for (const [key, label] of [[entry.input_cost_key, 'in'], [entry.output_cost_key, 'out']]) {
+          if (!Number.isFinite(costs[key]) || costs[key] < 0) continue;
+          const price = costs[key] * 10000 / costs.tokens;
+          parts.push('$' + price.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + label);
+        }
+      }
+      if (freeFilterAvailable() && !isFree(entry.id) && !parts.some(s => s.startsWith('$'))) parts.push('Price unavailable');
+      return parts.join(' · ');
+    }
+
+    async function loadModels() {
+      loading = true;
+      controls();
+      $('notice').textContent = '';
+      try {
+        if (direct()) {
+          models = await directModels(provider);
+        } else {
+          if (!window.puter?.auth || !window.puter?.ai) {
+            $('notice').textContent = 'Puter could not load. Refresh or choose a backup provider in Settings.';
+            return;
+          }
+          try {
+            const res = await fetch('https://api.puter.com/puterai/chat/models/details', { signal: AbortSignal.timeout(10000) });
+            if (res.ok) models = catalog((await res.json()).models);
+          } catch { /* Use the SDK fallback for signed-in users. */ }
+          if (!models.length && signedIn && puter.auth.isSignedIn()) models = catalog(await puter.ai.listModels());
+        }
+        const free = models.filter(m => isFree(m.id));
+        const lastFree = readSetting(direct() ? 'lastFree.openrouter' : 'lastFree');
+        const preferred = free.find(m => m.id === lastFree) ||
+          free.find(m => m.id.startsWith('openrouter:')) || free[0];
+        model = preferred?.id || '';
+        if (!models.length) $('notice').textContent = 'Model list unavailable. Click Load models to try again.';
+        else if (!model) $('notice').textContent = direct() ? 'Choose a ' + providerName() + ' model to start.' :
+          'No free models found. Choose a metered model only if you want to use your allowance.';
+      } catch (error) { $('notice').textContent = explain(error); }
+      finally { loading = false; controls(); }
+    }
+
+    function choose(id) {
+      model = id;
+      $('picker').close();
+      $('notice').textContent = '';
+      controls();
+      if (!mobile.matches) input.focus();
+    }
+
+    let modelFilter = 'free';
+    const filters = document.querySelectorAll('[data-filter]');
+    for (const button of filters) {
+      button.onclick = () => {
+        modelFilter = button.dataset.filter;
+        listMatches();
+      };
+    }
+    function listMatches() {
+      const terms = $('search').value.trim().toLowerCase().split(/\s+/);
+      const freeOnly = modelFilter === 'free';
+      for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === modelFilter));
+      if (!freeOnly && modelFilter !== 'all') terms.push(modelFilter.toLowerCase());
+      const matches = models.filter(m => {
+        if (freeOnly && !isFree(m.id)) return false;
+        const text = [m.id, m.name, m.provider, m.puterId].join(' ').toLowerCase();
+        return terms.every(word => text.includes(word));
+      });
+      $('summary').textContent = matches.length + (matches.length === 1 ? ' model' : ' models');
+      $('pricing').hidden = freeOnly;
+      $('pricing').textContent = !freeFilterAvailable() ? 'This provider uses your account quota. Check your plan for prices.' :
+        'Metered models can spend your ' + (direct() ? 'OpenRouter credit' : 'Puter allowance') + '. Prices are in USD per million input and output tokens.';
+      const results = $('results');
+      results.replaceChildren();
+      results.scrollTop = 0;
+      if (!matches.length) results.append(element('p', 'No matches. Try a different search or filter.'));
+      for (const entry of matches) {
+        const free = isFree(entry.id);
+        const button = element('button');
+        const heading = element('span', '', 'row between');
+        const name = (entry.name || entry.id).replace(/\s*\((free|openrouter|infron)\)/gi, '').trim();
+        heading.append(element('span', name, 'truncate'),
+          element('span', free ? 'Free' : freeFilterAvailable() ? 'Metered' : 'API', free ? 'badge' : 'badge metered'));
+        button.append(heading);
+        button.title = entry.id;
+        button.setAttribute('aria-label', name + ' · ' + entry.id + ' · ' + details(entry));
+        button.append(element('small', details(entry)));
+        button.setAttribute('aria-pressed', String(entry.id === model));
+        button.onclick = () => choose(entry.id);
+        results.append(button);
+      }
+    }
+
+    function showPicker(freeOnly = !model || isFree(model)) {
+      if (!models.length) return loadModels();
+      $('pickerTitle').textContent = direct() ? providerName() + ' models' : 'Choose a model';
+      $('freeFilter').hidden = !freeFilterAvailable();
+      modelFilter = freeOnly && models.some(m => isFree(m.id)) ? 'free' : 'all';
+      const anchor = $('switch').getBoundingClientRect().left;
+      $('picker').style.setProperty('--anchor', Math.max(12, Math.min(anchor, window.innerWidth - 367)) + 'px');
+      $('search').value = '';
+      listMatches();
+      $('picker').showModal();
+    }
+    $('switch').onclick = () => showPicker();
+    $('dismiss').onclick = () => $('picker').close();
+    $('search').oninput = listMatches;
+    $('picker').onkeydown = event => {
+      const items = $('results').querySelectorAll('button');
+      if (event.key === 'Enter' && event.target === $('search')) {
+        event.preventDefault();
+        if (items.length === 1) items[0].click();
+        else items[0]?.focus();
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const index = Array.from(items).indexOf(event.target);
+      const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+      (items[next] || $('search')).focus();
+    };
+    $('picker').onclick = event => {
+      if (event.target !== $('picker')) return;
+      const box = $('picker').getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)
+        $('picker').close();
+    };
+
+    function readSetting(key) {
+      try { return localStorage.getItem('puter-chat.' + key) || ''; }
+      catch { return ''; }
+    }
+    function writeSetting(key, value) {
+      try { localStorage.setItem('puter-chat.' + key, value); }
+      catch { $('notice').textContent = 'Browser storage unavailable. This setting will reset on refresh.'; }
+    }
+
+    let instructions = readSetting('instructions');
+    $('instructions').classList.toggle('active', !!instructions);
+    $('instructions').onclick = () => {
+      $('tone').value = instructions;
+      $('preferences').showModal();
+    };
+    $('cancel').onclick = () => $('preferences').close();
+    $('clearTone').onclick = () => { $('tone').value = ''; $('tone').focus(); };
+    $('applyTone').onclick = () => {
+      instructions = $('tone').value.trim();
+      writeSetting('instructions', instructions);
+      $('instructions').classList.toggle('active', !!instructions);
+      $('preferences').close();
+      drawer(false);
+    };
+
+    // The SDK authenticates /metering/usage. Never copy a session token into storage.
+    let usageCheck = 0;
+    async function refreshUsage() {
+      if (direct() || !signedIn || !puter.auth.isSignedIn()) return;
+      const check = ++usageCheck;
+      $('remaining').textContent = 'Checking…';
+      let timeout;
+      try {
+        const data = await Promise.race([
+          puter.auth.getMonthlyUsage(),
+          new Promise((_, reject) => { timeout = setTimeout(reject, 10000); })
+        ]);
+        if (check !== usageCheck || !signedIn) return;
+        const { remaining, monthUsageAllowance: total } = data?.allowanceInfo || {};
+        if (!Number.isFinite(remaining) || !Number.isFinite(total) || total <= 0) throw new Error();
+        const percent = Math.max(0, remaining / total * 100);
+        $('remaining').textContent = (percent > 0 && percent < 1 ? '<1' : Math.floor(percent)) + '% left';
+        $('meter').value = Math.min(percent, 100);
+        $('meter').hidden = false;
+      } catch (error) {
+        if (check !== usageCheck || !signedIn) return;
+        $('meter').hidden = true;
+        $('remaining').textContent = 'Unavailable';
+        if (error?.status === 401) {
+          signedIn = false;
+          $('notice').textContent = 'Your session ended. Sign in with Puter again.';
+          controls();
+        }
+      } finally { clearTimeout(timeout); }
+    }
+    $('usage').onclick = refreshUsage;
+
+    $('sign').onclick = async () => {
+      loading = true;
+      controls();
+      $('notice').textContent = 'Finish signing in in the Puter window.';
+      try {
+        await puter.auth.signIn();
+        signedIn = puter.auth.isSignedIn();
+        if (signedIn) {
+          $('notice').textContent = '';
+          refreshUsage();
+          if (!models.length) await loadModels();
+        } else $('notice').textContent = 'Sign in to continue.';
+      } catch (error) { $('notice').textContent = explain(error); }
+      finally { loading = false; controls(); }
+    };
+
+    // Render live chunks as text. Format Markdown once the stream ends.
+    function finish(job, note = '') {
+      if (request !== job) return;
+      const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
+      request = null;
+      const { turn, body } = job;
+      if (turn.answer.trim()) {
+        markdown(body, turn.answer);
+        if (note) {
+          turn.note = note;
+          body.parentNode.append(element('div', note, 'note'));
+        }
+        if (!active) active = { id: crypto.randomUUID(), title: turn.question.slice(0, 70), turns: [] };
+        active.turns.push(turn);
+        chats = [active, ...chats.filter(c => c !== active)];
+        sidebar();
+        save();
+        if (!note && isFree(model)) writeSetting(direct() ? 'lastFree.openrouter' : 'lastFree', model);
+      } else {
+        // A failed first token should leave an editable question, not a duplicate turn.
+        input.value = turn.question;
+        render();
+      }
+      resize();
+      refreshUsage();
+      if (follow) feed.scrollTop = feed.scrollHeight;
+      if (!mobile.matches) input.focus();
+    }
+
+    $('stop').onclick = () => {
+      const job = request;
+      if (!job) return;
+      job.controller.abort();
+      finish(job, 'Stopped');
+    };
+
+    $('composer').onsubmit = async event => {
+      event.preventDefault();
+      const question = input.value.trim();
+      if (!question || request || !model || loading || (!direct() && !signedIn)) return;
+      if (!direct() && !puter.auth.isSignedIn()) {
+        signedIn = false;
+        $('notice').textContent = 'Please sign in again to send this message.';
+        controls();
+        return;
+      }
+
+      const context = [];
+      if (instructions) context.push({ role: 'system', content: instructions });
+      for (const turn of active?.turns || []) {
+        if (!turn.note) context.push({ role: 'user', content: turn.question }, { role: 'assistant', content: turn.answer });
+      }
+      context.push({ role: 'user', content: question });
+      const turn = { question, answer: '', modelName: $('model').textContent, provider: providerName() };
+      const job = { turn, body: showTurn(turn), controller: new AbortController() };
+      request = job;
+      drafts.delete(active?.id);
+      $('welcome').hidden = true;
+      messages.hidden = false;
+      $('notice').textContent = '';
+      input.value = '';
+      resize();
+      feed.scrollTop = feed.scrollHeight;
+      try {
+        const stream = direct()
+          ? directChat(provider, model, context, job.controller.signal)
+          : await puter.ai.chat(context, { model, stream: true, signal: job.controller.signal });
+        if (request !== job) return;
+        if (stream?.error) throw stream;
+        for await (const part of stream) {
+          if (request !== job) return;
+          if (part?.error || part?.type === 'error') throw part;
+          if (!part?.text || part.type === 'reasoning') continue;
+          const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
+          if (!turn.answer) job.body.textContent = '';
+          turn.answer += part.text;
+          job.body.append(part.text);
+          if (follow) feed.scrollTop = feed.scrollHeight;
+        }
+        if (request !== job) return;
+        if (!turn.answer.trim()) $('notice').textContent = 'No text came back. Switch models and try again.';
+        finish(job);
+      } catch (error) {
+        if (request !== job) return;
+        $('notice').textContent = explain(error);
+        if (/\(429\)|\(402\)/.test($('notice').textContent) && models.some(m => isFree(m.id) && m.id !== model)) {
+          const change = element('button', 'Choose a free model');
+          change.onclick = () => showPicker(true);
+          $('notice').append(change);
+        }
+        finish(job, 'Reply interrupted');
+      }
+    };
+
+    restore();
+    drawer(false);
+    render();
+    if (window.puter?.auth && window.puter?.ai) {
+      puter.config = { ...(puter.config || {}), autoRetry: false };
+      signedIn = puter.auth.isSignedIn();
+    }
+    loadModels();
+    if (signedIn && !direct()) refreshUsage();
+  </script>
+</body>
+</html>
