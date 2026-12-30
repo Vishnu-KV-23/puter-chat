@@ -163,7 +163,18 @@
   #filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px }
   #filters button { font-size: 12px; padding: 3px; border-radius: 5px }
   #filters [aria-pressed=true] { border-color: #754e25; background: #211a12; color: #ffc97e }
-  #pricing { font-size: 12px; margin: 0 2px 6px }
+  #results .groupTitle { background: #101722; color: #a9d7ea; border-block: 1px solid #1b2735;
+    position: sticky; top: 0; padding: 5px 9px; text-transform: uppercase; font: 11px var(--mono); letter-spacing: .7px }
+  #results p { padding: 0 8px; margin: 9px 0 13px }
+  #results p button { width: auto; padding: 4px 8px; color: var(--ice); border-color: var(--line); margin-top: 6px }
+  #connections { overscroll-behavior: contain }
+  #filters button { min-height: 28px }
+  #filters button[data-count]::after { content: attr(data-count); font: 10px var(--mono); opacity: .8 }
+  #filters button { min-width: 0; padding-inline: 2px; gap: 5px }
+  #summary { white-space: nowrap }
+  #filters [data-filter=cerebras] { grid-column: 1/-1 }
+  #results { scroll-padding-top: 32px }
+  #results .modelRow { min-height: 44px }
   #results { overflow-y: auto; max-height: 46dvh; overscroll-behavior: contain; border-top: 1px solid #1b222b; padding-top: 5px }
   #results button { display: block; width: 100%; text-align: left; border-color: transparent; border-radius: 6px; padding: 6px 8px; background: none }
   #results button:hover, #results button:focus-visible { background: #1a2029; color: var(--ink); outline-offset: -2px }
@@ -318,16 +329,17 @@
     <div class="row between">
       <h2 id="pickerTitle">Choose a model</h2>
       <span id="summary" role="status"></span>
+      <button class="plain" id="refreshModels" title="Refresh model lists" aria-label="Refresh model lists">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>
+      </button>
       <button class="plain" id="dismiss" aria-label="Close model picker">✕</button>
     </div>
     <input id="search" type="search" placeholder="Search models or providers" aria-label="Search models or providers" autofocus>
-    <div id="freeFilter">
-      <div id="filters" class="row" aria-label="Model filters">
-        <button data-filter="all">All</button><button data-filter="free" title="Free only">Free</button><button data-filter="Claude">Claude</button>
-        <button data-filter="GPT">GPT</button><button data-filter="Gemini">Gemini</button><button data-filter="DeepSeek">DeepSeek</button>
-      </div>
+    <div id="filters" aria-label="Model filters">
+      <button data-filter="all">All</button><button data-filter="free">Free</button><button data-filter="puter">Puter</button>
+      <button data-filter="openrouter">OpenRouter</button><button data-filter="google">Gemini</button><button data-filter="adaption">Adaption</button>
+      <button data-filter="cerebras" id="cerebrasFilter" hidden>Cerebras</button>
     </div>
-    <p id="pricing" hidden>Metered models can spend your allowance. Prices are in USD per million input and output tokens.</p>
     <div id="results"></div>
   </dialog>
   <dialog id="preferences" aria-labelledby="preferencesTitle">
@@ -352,10 +364,12 @@
       <option value="puter">Puter (default)</option>
       <option value="openrouter">OpenRouter</option>
       <option value="google">Google AI Studio</option>
+      <option value="adaption">Adaption</option>
       <option value="cerebras">Cerebras</option>
     </select>
-    <p>Only the active provider receives your next message, chat history and instructions. To start without history, use New chat.</p>
+    <p>Choose a model to switch providers. Each list uses its own key. Sending includes this thread and your instructions. Start a new chat to leave out earlier messages.</p>
     <div id="keyFields"></div>
+    <p>Adaption uses Puter’s hosted network relay. Sign in to Puter for access. Chats use your Adaption credits.</p>
     <p class="privacy">Keys are stored unencrypted in this browser. Scripts on this site can read them. Use a trusted device and set spending limits where available.</p>
     <p id="settingsError" role="alert"></p>
     <div class="row between">
@@ -371,7 +385,7 @@
     const mobile = matchMedia('(max-width: 800px)');
     const drafts = new Map();
     let chats = [], active = null, storageReady = true;
-    let signedIn = false, loading = false, model = '', models = [];
+    let signedIn = false, loading = false, model = '';
     let request = null;
 
     function element(tag, text = '', className = '') {
@@ -543,9 +557,10 @@
       puter: { name: 'Puter' },
       openrouter: { name: 'OpenRouter', api: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/settings/keys' },
       google: { name: 'Google AI Studio', api: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey' },
+      adaption: { name: 'Adaption', api: 'https://api.prod.adaptionlabs.ai/api/v1', keys: 'https://adaptionlabs.ai/app/settings?tab=api_keys' },
       cerebras: { name: 'Cerebras', api: 'https://api.cerebras.ai/v1', keys: 'https://cloud.cerebras.ai/platform/api-keys' }
     };
-    const directIds = ['openrouter', 'google', 'cerebras'];
+    const directIds = ['openrouter', 'google', 'adaption', 'cerebras'];
     function connections() {
       try { return JSON.parse(readSetting('connections') || '{}') || {}; }
       catch { return {}; }
@@ -556,7 +571,6 @@
     }
     let provider = currentProvider();
     const direct = () => provider !== 'puter';
-    const freeFilterAvailable = () => !direct() || provider === 'openrouter';
     const providerName = () => providers[provider].name;
 
     // Saved keys are never put back in the DOM. Blank fields preserve existing keys.
@@ -625,23 +639,36 @@
       }
       $('connections').close();
       drawer(false);
-      if (provider === active && saved[active] === next[active] && models.length) return;
-      provider = active;
-      model = '';
-      models = [];
-      usageCheck++;
-      await loadModels();
-      if (!direct() && signedIn) refreshUsage();
-      if (direct() && models.length && !model) showPicker(false);
+      const changed = provider !== active || saved[active] !== next[active];
+      for (const id of directIds) if (saved[id] !== next[id]) catalogs.delete(id);
+      if (changed) {
+        provider = active;
+        model = '';
+        usageCheck++;
+        $('notice').textContent = '';
+        controls();
+        if (!direct() && signedIn) refreshUsage();
+      }
+      if (changed || !model) {
+        await loadModels();
+        if (provider === active && !model && !$('picker').open && !$('connections').open && !request) showPicker();
+      }
     };
 
     async function providerRequest(id, path, options) {
       const key = connections()[id];
       if (!key) throw { status: 401 };
-      const response = await fetch(providers[id].api + path, {
+      const relay = id === 'adaption';
+      if (relay && (!window.puter?.net?.fetch || !puter.auth.isSignedIn())) throw { status: 'relay' };
+      const googleList = id === 'google' && path.startsWith('/models');
+      const base = googleList ? 'https://generativelanguage.googleapis.com/v1beta' : providers[id].api;
+      const auth = googleList ? { 'x-goog-api-key': key } : { Authorization: 'Bearer ' + key };
+      const init = {
         ...options, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-        headers: { Authorization: 'Bearer ' + key, ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
-      });
+        headers: { ...auth, ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
+      };
+      // Only Adaption needs the hosted network relay. Never retry chat on a different provider.
+      const response = relay ? await puter.net.fetch(base + path, init) : await fetch(base + path, init);
       if (!response.ok) {
         const data = await response.json().catch(() => null);
         const invalid = data?.error?.details?.some?.(d => d.reason === 'API_KEY_INVALID');
@@ -651,26 +678,44 @@
     }
 
     async function directModels(id) {
-      const response = await providerRequest(id, '/models', { signal: AbortSignal.timeout(15000) });
-      const { data } = await response.json();
+      const signal = AbortSignal.timeout(16000);
       const items = [];
+      if (id === 'google') {
+        // Use Google's model metadata to exclude embeddings and non-chat endpoints.
+        const seen = new Set();
+        let token = '';
+        do {
+          seen.add(token);
+          const path = '/models?pageSize=1000' + (token ? '&pageToken=' + encodeURIComponent(token) : '');
+          const page = await (await providerRequest(id, path, { signal })).json();
+          for (const m of page.models || []) {
+            const name = m.name?.replace(/^models\//, '');
+            if (!/^gemini-/i.test(name) || !m.supportedGenerationMethods?.includes('generateContent')) continue;
+            if (/(?:^|-)(?:embedding|image|tts|audio|live|robotics|deep-research|computer-use|music|video)(?:-|$)/i.test(name)) continue;
+            items.push({ id: name, name: m.displayName, context: m.inputTokenLimit });
+          }
+          token = page.nextPageToken;
+        } while (token && !seen.has(token));
+        return items;
+      }
+      const path = id === 'adaption' ? '/models?type=hosted' : '/models';
+      const { data } = await (await providerRequest(id, path, { signal })).json();
       for (const m of data || []) {
         if (typeof m?.id !== 'string') continue;
         let name = m.id;
         if (id === 'openrouter') {
           name = name.replace(/^openrouter:/, '');
+          const prices = m.pricing || {};
+          const zero = x => x === 0 || (typeof x === 'string' && /^0(?:\.0+)?$/.test(x));
+          const free = name.endsWith(':free') || (zero(prices.prompt) && zero(prices.completion));
+          if (!free || ['prompt', 'completion', 'request'].some(k => prices[k] != null && !zero(prices[k]))) continue;
           if (m.architecture?.output_modalities && !m.architecture.output_modalities.includes('text')) continue;
           if (m.architecture?.input_modalities && !m.architecture.input_modalities.includes('text')) continue;
         }
-        if (id === 'google') {
-          name = name.replace(/^models\//, '');
-          if (!/^(gemini-|gemma-)/i.test(name) || /embedding|imagen|image-|tts|native-audio|live-|robotics|deep-research|computer-use/i.test(name)) continue;
-        }
         if (/embed|rerank|moderation|whisper/i.test(name)) continue;
-        items.push({ id: name, name: m.name || m.display_name, provider: providers[id].name,
-          context: m.context_length || m.max_context_length || m.input_token_limit, pricing: m.pricing });
+        items.push({ id: name, name: m.name || m.display_name, context: m.context_length || m.max_context_length || m.input_token_limit });
       }
-      return catalog(items);
+      return items;
     }
 
     // A network chunk can end in the middle of an event or a UTF-8 character.
@@ -715,21 +760,22 @@
       $('providerName').textContent = providerName();
       $('route').textContent = direct() ? providerName() : '';
       $('switch').classList.toggle('direct', direct());
-      $('sign').hidden = signedIn || direct();
+      $('sign').hidden = signedIn || !needsPuter();
       $('sign').disabled = loading || busy || !window.puter?.auth || !window.puter?.ai;
       $('usage').hidden = !signedIn || direct();
       $('switch').disabled = loading || busy;
-      $('model').textContent = loading ? 'Loading models…' : model ? model.split('/').pop().replace(/:free$/, '') :
-        models.length ? 'Choose a model' : 'Load models';
+      $('model').textContent = model ? model.split('/').pop().replace(/:free$/, '') :
+        catalogs.get(provider)?.status === 'loading' ? 'Loading models…' : 'Choose a model';
       $('free').hidden = !model;
       const metered = !!model && !isFree(model);
-      $('free').textContent = metered ? (freeFilterAvailable() ? 'Metered' : 'API') : 'Free';
+      $('free').textContent = metered ? (provider === 'adaption' ? 'Credits' : 'API') : 'Free';
       $('free').classList.toggle('metered', metered);
       $('costWarning').hidden = !metered;
-      $('costWarning').textContent = direct() ? providerName() + ' uses your own API quota. Charges may apply.' :
-        'This model can spend your Puter allowance.';
+      $('costWarning').textContent = provider === 'adaption' ?
+        'Uses Adaption credits via Puter’s hosted network relay.' :
+        providerName() + ' uses your account quota. Charges may apply.';
       $('switch').title = model ? 'Choose a model · ' + model : 'Choose a model';
-      $('send').disabled = busy || loading || (!direct() && !signedIn) || !model || !input.value.trim();
+      $('send').disabled = busy || loading || (needsPuter() && !signedIn) || !model || !input.value.trim();
       $('send').hidden = busy;
       $('stop').hidden = !busy;
       input.readOnly = busy;
@@ -759,6 +805,7 @@
                       detail?.message, detail?.msg, detail].join(' ');
       if (direct()) {
         const name = providerName();
+        if (error?.status === 'relay') return 'Sign in to Puter to use the Adaption relay.';
         if (/401|403|API_KEY_INVALID/.test(reason)) return name + ' rejected access. Check your key and permissions in Settings.';
         if (/402|insufficient/.test(reason)) return name + ' has a billing or credit limit (402). Check your account or switch providers.';
         if (/429|rate.limit|RESOURCE_EXHAUSTED/.test(reason)) return name + ' hit a rate or quota limit (429). Wait or switch models.';
@@ -779,143 +826,209 @@
       return 'The request failed. Check your connection or try another free model.';
     }
 
-    // Keep the full catalog for searching. Only an explicit choice can select a metered model.
-    const isFree = id => freeFilterAvailable() && id.endsWith(':free');
-    function catalog(items) {
-      const unique = new Map();
-      for (const item of items) {
-        const entry = typeof item === 'string' ? { id: item } : item;
-        if (!entry?.id || typeof entry.id !== 'string') continue;
-        const { input, output } = entry.modalities || {};
-        if ((input && !input.includes('text')) || (output && !output.includes('text'))) continue;
-        if (!unique.has(entry.id)) unique.set(entry.id, entry);
-      }
-      return [...unique.values()].sort((a, b) => Number(isFree(b.id)) - Number(isFree(a.id)));
+    // Keep a separate catalog per billing source, even when model IDs overlap.
+    const sources = ['puter', 'openrouter', 'google', 'adaption'];
+    const catalogs = new Map();
+    let modelFilter = 'free';
+    const filters = document.querySelectorAll('[data-filter]');
+    const freeSource = id => id === 'puter' || id === 'openrouter';
+    const isFree = id => !!id && freeSource(provider);
+    const needsPuter = () => provider === 'puter' || provider === 'adaption';
+    const brand = id => id === 'google' ? 'Gemini' : providers[id].name;
+
+    async function puterModels() {
+      if (!window.puter?.ai) throw { status: 'sdk' };
+      let entries = [];
+      try {
+        const res = await fetch('https://api.puter.com/puterai/chat/models/details', { signal: AbortSignal.timeout(10000) });
+        if (res.ok) entries = (await res.json()).models || [];
+      } catch { /* Try the signed-in SDK below. */ }
+      const select = items => items.map(m => typeof m === 'string' ? { id: m } : m)
+        .filter(m => m?.id?.endsWith(':free') &&
+          (!m.modalities?.input || m.modalities.input.includes('text')) &&
+          (!m.modalities?.output || m.modalities.output.includes('text')));
+      let rows = select(entries);
+      if (!rows.length && signedIn && puter.auth.isSignedIn()) rows = select(await puter.ai.listModels());
+      return rows;
     }
 
-    // Normalize each provider's token price to USD per million tokens.
-    function details(entry) {
-      const parts = [];
-      if (entry.context > 0) parts.push(Number(entry.context).toLocaleString('en-US') + ' context tokens');
-      const costs = entry.costs;
-      if (isFree(entry.id)) {
-        parts.push('0 credits');
-      } else if (direct()) {
-        if (provider === 'openrouter') {
-          for (const [field, label] of [['prompt', 'in'], ['completion', 'out']]) {
-            const rate = entry.pricing?.[field];
-            if (rate != null && rate !== '' && Number.isFinite(Number(rate)) && Number(rate) >= 0)
-              parts.push('$' + (Number(rate) * 1000000).toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + label);
+    function catalogError(id, error) {
+      if (error?.status === 'sdk') return 'Puter did not load. Refresh the page.';
+      if (error?.status === 'relay') return 'Sign in to Puter to use the Adaption relay.';
+      if ([401, 403].includes(error?.status)) return 'Access denied. Check the key and its permissions in Settings.';
+      if (error?.status === 429) return 'Rate limited. Refresh the list later.';
+      if (error?.status === 402) return 'Check your provider credits.';
+      return id === 'adaption' ? 'The Puter relay could not reach Adaption. Check sign-in and refresh.' :
+        'Could not load this list. Try refreshing.';
+    }
+
+    async function readCatalog(id) {
+      const old = catalogs.get(id);
+      if (old && (old.status === 'loading' || Date.now() - old.loadedAt < 300000)) return old.ready;
+      const state = { rows: [], status: 'loading', message: 'Loading models…', loadedAt: Date.now() };
+      catalogs.set(id, state);
+      state.ready = (async () => {
+        try {
+          if (id !== 'puter' && !connections()[id]) {
+            state.status = 'key';
+            state.message = 'Add your ' + providers[id].name + ' key in Settings.';
+          } else if (id === 'adaption' && (!signedIn || !window.puter?.auth?.isSignedIn())) {
+            state.status = 'signin';
+            state.message = 'Sign in to Puter to use the Adaption relay.';
+          } else {
+            const entries = id === 'puter' ? await puterModels() : await directModels(id);
+            const distinct = new Map();
+            for (const m of entries) if (m.id) distinct.set(m.id, { ...m, source: id });
+            state.rows = [...distinct.values()];
+            state.status = 'ready';
+            state.message = 'No matching chat models available.';
           }
-        } else parts.push('Account quota applies');
-      } else if (costs?.tokens > 0 && entry.costs_currency === 'usd-cents') {
-        for (const [key, label] of [[entry.input_cost_key, 'in'], [entry.output_cost_key, 'out']]) {
-          if (!Number.isFinite(costs[key]) || costs[key] < 0) continue;
-          const price = costs[key] * 10000 / costs.tokens;
-          parts.push('$' + price.toLocaleString('en-US', { maximumFractionDigits: 6 }) + ' ' + label);
+        } catch (error) {
+          state.status = 'error';
+          state.message = catalogError(id, error);
         }
-      }
-      if (freeFilterAvailable() && !isFree(entry.id) && !parts.some(s => s.startsWith('$'))) parts.push('Price unavailable');
-      return parts.join(' · ');
+        if (catalogs.get(id) === state && $('picker').open) listMatches(false);
+        return state;
+      })();
+      return state.ready;
     }
 
     async function loadModels() {
-      loading = true;
+      const id = provider;
+      const pending = readCatalog(id);
       controls();
-      $('notice').textContent = '';
-      try {
-        if (direct()) {
-          models = await directModels(provider);
-        } else {
-          if (!window.puter?.auth || !window.puter?.ai) {
-            $('notice').textContent = 'Puter could not load. Refresh or choose a backup provider in Settings.';
-            return;
-          }
-          try {
-            const res = await fetch('https://api.puter.com/puterai/chat/models/details', { signal: AbortSignal.timeout(10000) });
-            if (res.ok) models = catalog((await res.json()).models);
-          } catch { /* Use the SDK fallback for signed-in users. */ }
-          if (!models.length && signedIn && puter.auth.isSignedIn()) models = catalog(await puter.ai.listModels());
-        }
-        const free = models.filter(m => isFree(m.id));
-        const lastFree = readSetting(direct() ? 'lastFree.openrouter' : 'lastFree');
-        const preferred = free.find(m => m.id === lastFree) ||
-          free.find(m => m.id.startsWith('openrouter:')) || free[0];
-        model = preferred?.id || '';
-        if (!models.length) $('notice').textContent = 'Model list unavailable. Click Load models to try again.';
-        else if (!model) $('notice').textContent = direct() ? 'Choose a ' + providerName() + ' model to start.' :
-          'No free models found. Choose a metered model only if you want to use your allowance.';
-      } catch (error) { $('notice').textContent = explain(error); }
-      finally { loading = false; controls(); }
+      const state = await pending;
+      if (provider !== id || catalogs.get(id) !== state || request) return;
+      if (!model && freeSource(id)) {
+        const last = readSetting(id === 'puter' ? 'lastFree' : 'lastFree.openrouter');
+        model = (state.rows.find(m => m.id === last) ||
+          state.rows.find(m => m.id.startsWith('openrouter:')) || state.rows[0])?.id || '';
+      }
+      if (!model && !$('picker').open) $('notice').textContent = state.rows.length ?
+        'Choose a ' + brand(id) + ' model to start.' : state.message;
+      controls();
     }
 
-    function choose(id) {
-      model = id;
+    function choose(entry) {
+      if (request || !catalogs.get(entry.source)?.rows.includes(entry)) return;
+      const changed = provider !== entry.source;
+      provider = entry.source;
+      model = entry.id;
+      if (changed) {
+        usageCheck++;
+        const saved = connections();
+        saved.active = provider;
+        writeSetting('connections', JSON.stringify(saved));
+      }
       $('picker').close();
       $('notice').textContent = '';
       controls();
+      if (changed && !direct() && signedIn) refreshUsage();
       if (!mobile.matches) input.focus();
     }
 
-    let modelFilter = 'free';
-    const filters = document.querySelectorAll('[data-filter]');
+    function visibleSources() {
+      if (modelFilter === 'all') return sources;
+      if (modelFilter === 'free') return sources.filter(freeSource);
+      return [modelFilter];
+    }
+    function populate() {
+      for (const id of visibleSources()) readCatalog(id);
+      listMatches();
+    }
     for (const button of filters) {
       button.onclick = () => {
         modelFilter = button.dataset.filter;
-        listMatches();
+        populate();
       };
     }
-    function listMatches() {
+
+    function listMatches(reset = true) {
       const terms = $('search').value.trim().toLowerCase().split(/\s+/);
-      const freeOnly = modelFilter === 'free';
-      for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === modelFilter));
-      if (!freeOnly && modelFilter !== 'all') terms.push(modelFilter.toLowerCase());
-      const matches = models.filter(m => {
-        if (freeOnly && !isFree(m.id)) return false;
-        const text = [m.id, m.name, m.provider, m.puterId].join(' ').toLowerCase();
-        return terms.every(word => text.includes(word));
-      });
-      $('summary').textContent = matches.length + (matches.length === 1 ? ' model' : ' models');
-      $('pricing').hidden = freeOnly;
-      $('pricing').textContent = !freeFilterAvailable() ? 'This provider uses your account quota. Check your plan for prices.' :
-        'Metered models can spend your ' + (direct() ? 'OpenRouter credit' : 'Puter allowance') + '. Prices are in USD per million input and output tokens.';
       const results = $('results');
+      const scrollTop = reset ? 0 : results.scrollTop;
+      const focused = document.activeElement?.dataset?.route;
       results.replaceChildren();
-      results.scrollTop = 0;
-      if (!matches.length) results.append(element('p', 'No matches. Try a different search or filter.'));
-      for (const entry of matches) {
-        const free = isFree(entry.id);
-        const button = element('button');
-        const heading = element('span', '', 'row between');
-        const name = (entry.name || entry.id).replace(/\s*\((free|openrouter|infron)\)/gi, '').trim();
-        heading.append(element('span', name, 'truncate'),
-          element('span', free ? 'Free' : freeFilterAvailable() ? 'Metered' : 'API', free ? 'badge' : 'badge metered'));
-        button.append(heading);
-        button.title = entry.id;
-        button.setAttribute('aria-label', name + ' · ' + entry.id + ' · ' + details(entry));
-        button.append(element('small', details(entry)));
-        button.setAttribute('aria-pressed', String(entry.id === model));
-        button.onclick = () => choose(entry.id);
-        results.append(button);
+      let count = 0, waiting = false, restoreFocus;
+      for (const button of filters) {
+        const source = button.dataset.filter;
+        const state = catalogs.get(source);
+        button.setAttribute('aria-pressed', String(source === modelFilter));
+        if (!state) delete button.dataset.count;
+        else button.dataset.count = state.status === 'ready' ? String(state.rows.length) :
+          state.status === 'loading' ? '…' : state.status === 'error' ? '!' : '–';
       }
+      const selected = visibleSources();
+      for (const id of selected) {
+        const state = catalogs.get(id);
+        if (!state) continue;
+        const matches = state.rows.filter(m => {
+          const text = [brand(id), providers[id].name, m.id, m.name, m.provider, m.puterId].join(' ').toLowerCase();
+          return terms.every(word => text.includes(word));
+        });
+        if (!matches.length && terms[0] && selected.length > 1 && state.status !== 'loading') continue;
+        count += matches.length;
+        waiting ||= state.status === 'loading';
+        const heading = element('div', '', 'groupTitle row between');
+        heading.append(element('span', brand(id)), element('span', state.status === 'loading' ? '…' : String(matches.length)));
+        results.append(heading);
+        if (!matches.length) {
+          const msg = element('p', state.rows.length ? 'No matches. Try a different search.' : state.message);
+          if (state.status === 'key' || state.status === 'error' && id !== 'puter') {
+            const edit = element('button', 'Settings');
+            edit.onclick = () => { $('picker').close(); $('settings').click(); };
+            msg.append(edit);
+          }
+          if (state.status === 'signin' && window.puter?.auth) {
+            const signIn = element('button', 'Sign in with Puter');
+            signIn.onclick = () => { $('picker').close(); $('sign').click(); };
+            msg.append(signIn);
+          }
+          results.append(msg);
+        }
+        for (const entry of matches) {
+          const name = (entry.name || entry.id).replace(/\s*\((free|openrouter|infron)\)/gi, '').trim();
+          const button = element('button', '', 'modelRow');
+          const line = element('span', '', 'row between');
+          const free = freeSource(id);
+          const badge = free ? 'Free' : id === 'adaption' ? 'Credits' : 'API';
+          const context = entry.context > 0 ? Number(entry.context).toLocaleString('en-US') + ' context tokens' : '';
+          const cost = free ? '0 credits' : id === 'adaption' ? 'Adaption credits' : 'Account quota applies';
+          line.append(element('span', name, 'truncate'), element('span', badge, free ? 'badge' : 'badge metered'));
+          button.append(line, element('small', [context, cost].filter(Boolean).join(' · ')));
+          button.title = brand(id) + ' · ' + entry.id;
+          button.dataset.route = id + '/' + entry.id;
+          button.setAttribute('aria-pressed', String(id === provider && entry.id === model));
+          button.onclick = () => choose(entry);
+          results.append(button);
+          if (focused === button.dataset.route) restoreFocus = button;
+        }
+      }
+      if (!results.children.length) results.append(element('p', 'No matches. Try another search.'));
+      $('summary').textContent = count + (count === 1 ? ' model' : ' models') + (waiting ? ' …' : '');
+      $('refreshModels').disabled = waiting;
+      results.scrollTop = scrollTop;
+      restoreFocus?.focus({ preventScroll: true });
     }
 
-    function showPicker(freeOnly = !model || isFree(model)) {
-      if (!models.length) return loadModels();
-      $('pickerTitle').textContent = direct() ? providerName() + ' models' : 'Choose a model';
-      $('freeFilter').hidden = !freeFilterAvailable();
-      modelFilter = freeOnly && models.some(m => isFree(m.id)) ? 'free' : 'all';
+    function showPicker(freeOnly = false) {
+      modelFilter = freeOnly ? 'free' : provider === 'puter' ? 'free' : provider;
+      $('cerebrasFilter').hidden = provider !== 'cerebras';
       const anchor = $('switch').getBoundingClientRect().left;
       $('picker').style.setProperty('--anchor', Math.max(12, Math.min(anchor, window.innerWidth - 367)) + 'px');
       $('search').value = '';
-      listMatches();
       $('picker').showModal();
+      populate();
     }
+    $('refreshModels').onclick = () => {
+      for (const id of visibleSources()) catalogs.delete(id);
+      populate();
+    };
     $('switch').onclick = () => showPicker();
     $('dismiss').onclick = () => $('picker').close();
-    $('search').oninput = listMatches;
+    $('search').oninput = () => listMatches();
     $('picker').onkeydown = event => {
-      const items = $('results').querySelectorAll('button');
+      const items = $('results').querySelectorAll('.modelRow');
       if (event.key === 'Enter' && event.target === $('search')) {
         event.preventDefault();
         if (items.length === 1) items[0].click();
@@ -1001,7 +1114,15 @@
         if (signedIn) {
           $('notice').textContent = '';
           refreshUsage();
-          if (!models.length) await loadModels();
+          const resumeAdaption = catalogs.get('adaption')?.status === 'signin';
+          catalogs.delete('adaption');
+          if (!model && provider === 'puter') catalogs.delete('puter');
+          if (!model) await loadModels();
+          if (resumeAdaption && !$('picker').open) {
+            showPicker();
+            modelFilter = 'adaption';
+            populate();
+          }
         } else $('notice').textContent = 'Sign in to continue.';
       } catch (error) { $('notice').textContent = explain(error); }
       finally { loading = false; controls(); }
@@ -1046,8 +1167,8 @@
     $('composer').onsubmit = async event => {
       event.preventDefault();
       const question = input.value.trim();
-      if (!question || request || !model || loading || (!direct() && !signedIn)) return;
-      if (!direct() && !puter.auth.isSignedIn()) {
+      if (!question || request || !model || loading || (needsPuter() && !signedIn)) return;
+      if (needsPuter() && !window.puter?.auth?.isSignedIn()) {
         signedIn = false;
         $('notice').textContent = 'Please sign in again to send this message.';
         controls();
@@ -1092,7 +1213,7 @@
       } catch (error) {
         if (request !== job) return;
         $('notice').textContent = explain(error);
-        if (/\(429\)|\(402\)/.test($('notice').textContent) && models.some(m => isFree(m.id) && m.id !== model)) {
+        if (/\(429\)|\(402\)/.test($('notice').textContent)) {
           const change = element('button', 'Choose a free model');
           change.onclick = () => showPicker(true);
           $('notice').append(change);
